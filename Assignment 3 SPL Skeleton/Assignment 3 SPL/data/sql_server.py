@@ -30,15 +30,95 @@ def recv_null_terminated(sock: socket.socket) -> str:
 
 
 def init_database():
-    pass
+    """
+    Initializes the SQLite database with the required tables based on Assignment 3 specs.
+    """
+    try:
+        conn = sqlite3.connect(DB_FILE)
+        cursor = conn.cursor()
+        
+        # Table for Registered Users (Username, Password)
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS Users (
+                username TEXT PRIMARY KEY,
+                password TEXT NOT NULL
+            )
+        ''')
+        
+        # Table for Login History (Log each login event)
+        # We use an ID to easily update the corresponding logout time later.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS Logins (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                login_time TEXT NOT NULL,
+                logout_time TEXT,
+                FOREIGN KEY(username) REFERENCES Users(username)
+            )
+        ''')
+        
+        # Table for Files uploaded (Reported) by users
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS Files (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                upload_time TEXT,
+                FOREIGN KEY(username) REFERENCES Users(username)
+            )
+        ''')
+        
+        conn.commit()
+        conn.close()
+        print(f"[{SERVER_NAME}] Database initialized successfully.")
+    except Exception as e:
+        print(f"[{SERVER_NAME}] Error initializing database: {e}")
 
 
 def execute_sql_command(sql_command: str) -> str:
-    return "done"
+    """
+    Executes SQL commands that modify the database (INSERT, UPDATE, DELETE).
+    Returns 'done' on success or an error message.
+    """
+    conn = None
+    try:
+        conn = sqlite3.connect(DB_FILE)
+        cursor = conn.cursor()
+        cursor.execute(sql_command)
+        conn.commit()
+        return "done"
+    except Exception as e:
+        return f"error: {str(e)}"
+    finally:
+        if conn:
+            conn.close()
 
 
 def execute_sql_query(sql_query: str) -> str:
-    return "done"
+    """
+    Executes SQL queries (SELECT) and returns the result as a string.
+    """
+    conn = None
+    try:
+        conn = sqlite3.connect(DB_FILE)
+        cursor = conn.cursor()
+        cursor.execute(sql_query)
+        rows = cursor.fetchall()
+        
+        # Convert list of tuples to a string representation
+        # Format: each row on a new line, columns separated by '|' (or specific format as needed)
+        result_lines = []
+        for row in rows:
+            # Convert all items to string and join
+            line = "|".join(str(item) for item in row)
+            result_lines.append(line)
+            
+        return "\n".join(result_lines)
+    except Exception as e:
+        return f"error: {str(e)}"
+    finally:
+        if conn:
+            conn.close()
 
 
 def handle_client(client_socket: socket.socket, addr):
@@ -50,10 +130,20 @@ def handle_client(client_socket: socket.socket, addr):
             if message == "":
                 break
 
-            print(f"[{SERVER_NAME}] Received:")
-            print(message)
+            print(f"[{SERVER_NAME}] Received: {message}")
 
-            client_socket.sendall(b"done\0")
+            # Determine if it's a query (SELECT) or a command (INSERT/UPDATE/DELETE)
+            # Simple heuristic: Check if it starts with SELECT (case insensitive)
+            response = ""
+            stripped_msg = message.strip().upper()
+            
+            if stripped_msg.startswith("SELECT"):
+                response = execute_sql_query(message)
+            else:
+                response = execute_sql_command(message)
+
+            # Send response back null-terminated
+            client_socket.sendall(response.encode("utf-8") + b"\0")
 
     except Exception as e:
         print(f"[{SERVER_NAME}] Error handling client {addr}: {e}")
