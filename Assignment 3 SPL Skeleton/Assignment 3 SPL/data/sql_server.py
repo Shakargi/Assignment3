@@ -11,6 +11,8 @@ the methods below.
 import socket
 import sys
 import threading
+import sqlite3
+import os
 
 
 SERVER_NAME = "STOMP_PYTHON_SQL_SERVER"  # DO NOT CHANGE!
